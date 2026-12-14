@@ -1,0 +1,15 @@
+test_duplicate_event_id_is_counted_exactly_once (test_stream_processor.TestDeduplication.test_duplicate_event_id_is_counted_exactly_once) ... ok
+test_simulated_stream_dispositions_add_up (test_stream_processor.TestEndToEndSimulation.test_simulated_stream_dispositions_add_up) ... ok
+test_event_beyond_watermark_is_late_dropped (test_stream_processor.TestLateEventsAndWatermark.test_event_beyond_watermark_is_late_dropped) ... ok
+test_event_within_allowed_lateness_updates_its_window (test_stream_processor.TestLateEventsAndWatermark.test_event_within_allowed_lateness_updates_its_window) ... ok
+test_finalised_windows_are_behind_watermark (test_stream_processor.TestLateEventsAndWatermark.test_finalised_windows_are_behind_watermark) ... ok
+test_missing_field_and_negative_amount_are_rejected (test_stream_processor.TestValidationAndDeadLetterQueue.test_missing_field_and_negative_amount_are_rejected) ... ok
+test_out_of_range_event_goes_to_dlq_not_aggregates (test_stream_processor.TestValidationAndDeadLetterQueue.test_out_of_range_event_goes_to_dlq_not_aggregates) ... ok
+test_unknown_event_type_is_rejected (test_stream_processor.TestValidationAndDeadLetterQueue.test_unknown_event_type_is_rejected) ... ok
+test_aggregates_are_separated_by_event_type (test_stream_processor.TestWindowedAggregation.test_aggregates_are_separated_by_event_type) ... ok
+test_events_aggregate_into_tumbling_windows (test_stream_processor.TestWindowedAggregation.test_events_aggregate_into_tumbling_windows) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.069s
+
+OK
