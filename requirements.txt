@@ -1,0 +1,7 @@
+# The simulation and tests use only the Python standard library (3.10+).
+# matplotlib is needed only to regenerate the evidence diagrams.
+matplotlib>=3.5
+# reportlab is needed only to regenerate CONCEPT-APP-DOCUMENT.pdf.
+reportlab>=4.0
+# Production design (src/spark_pipeline.py) runs on a Spark cluster with
+# the Kafka and Delta Lake connectors; it is not required locally.

@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Real-Time Streaming and Data Engineering Pipelines — Thirupathi Reddy</title>
+<meta name="description" content="A real-time data engineering pipeline platform: Kafka ingestion, Spark Structured Streaming, data-quality checks, Delta Lake / Snowflake serving and live analytics dashboards. Interactive demo uses simulated data." />
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+if (window.tailwind) tailwind.config = { theme: { extend: {
+  fontFamily: { sans: ['"IBM Plex Sans"','system-ui','sans-serif'], mono: ['"IBM Plex Mono"','ui-monospace','monospace'] },
+  colors: { ink:'#070b14', panel:'#0c1322', panel2:'#101a2e', line:'#1e2b45', cyanx:'#22d3ee', mint:'#34d399', amberx:'#fbbf24', rosex:'#fb7185' }
+}}};
+</script>
+<style>
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  html,body{max-width:100%;overflow-x:hidden}
+  #chart{width:100%!important;max-width:100%;height:190px;display:block}
+  table{max-width:100%}
+  pre{max-width:100%}
+  body{margin:0;background:#070b14;color:#dbe6f5;font-family:"IBM Plex Sans",system-ui,sans-serif;padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+  button,[role="button"],select,input{min-height:2.25rem}
+  .grid-bg{background-image:linear-gradient(rgba(34,211,238,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(34,211,238,.055) 1px,transparent 1px);background-size:44px 44px}
+  .card{background:#0c1322;border:1px solid #1e2b45;border-radius:1rem}
+  .card:hover{border-color:#2b3f63}
+  .chip{display:inline-flex;align-items:center;gap:.4rem;border:1px solid #1e2b45;background:#101a2e;border-radius:999px;padding:.3rem .75rem;font-size:.8rem;color:#a9bedd}
+  .dot{width:.5rem;height:.5rem;border-radius:999px;background:#34d399;box-shadow:0 0 0 4px rgba(52,211,153,.15)}
+  .dot.paused{background:#fbbf24;box-shadow:0 0 0 4px rgba(251,191,36,.15)}
+  pre{white-space:pre-wrap;word-break:break-word}
+  .stage{transition:border-color .3s,background .3s,transform .3s}
+  .stage.active{border-color:#22d3ee;background:#0e1e33}
+  .stage .pulse{opacity:0;transition:opacity .25s}
+  .stage.active .pulse{opacity:1}
+  .log-line{animation:fadein .35s ease both}
+  @keyframes fadein{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.log-line{animation:none}.stage{transition:none}}
+  input[type=range]{accent-color:#22d3ee}
+  select{background:#101a2e;border:1px solid #1e2b45;border-radius:.6rem;padding:.45rem .6rem;color:#dbe6f5}
+  .tbl{width:100%;table-layout:fixed;border-collapse:collapse}
+  .tbl th,.tbl td{padding:.65rem .6rem;text-align:left;vertical-align:top;border-bottom:1px solid #1e2b45;overflow-wrap:break-word}
+  .tbl th{color:#8fb3d9;font-weight:600;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em}
+  a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #22d3ee;outline-offset:2px}
+</style>
+</head>
+<body class="antialiased">
+
+<!-- ===== Nav ===== -->
+<header class="sticky top-0 z-40 backdrop-blur bg-[#070b14]/85 border-b border-line">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+    <a href="#top" class="flex items-center gap-2.5 min-w-0 py-2">
+      <span class="shrink-0 w-8 h-8 rounded-lg bg-cyanx/15 border border-cyanx/40 grid place-items-center" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
+      </span>
+      <span class="font-semibold text-sm sm:text-base truncate">Real-Time Streaming Pipelines</span>
+    </a>
+    <nav class="hidden md:flex items-center gap-1 text-sm text-slate-300" aria-label="Sections">
+      <a class="px-3 py-2 rounded-lg hover:bg-panel2" href="#demo">Live demo</a>
+      <a class="px-3 py-2 rounded-lg hover:bg-panel2" href="#architecture">Architecture</a>
+      <a class="px-3 py-2 rounded-lg hover:bg-panel2" href="#features">Features</a>
+      <a class="px-3 py-2 rounded-lg hover:bg-panel2" href="#report">Report</a>
+      <a class="px-3 py-2 rounded-lg text-cyanx font-medium" href="https://github.com/Thiru2646/real-time-streaming-data-pipelines" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+    <a class="md:hidden text-sm text-cyanx font-medium px-3 py-2" href="https://github.com/Thiru2646/real-time-streaming-data-pipelines" target="_blank" rel="noopener">GitHub ↗</a>
+  </div>
+</header>
+
+<main id="top">
+<!-- ===== Hero ===== -->
+<section class="grid-bg border-b border-line">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-14 sm:pt-16 sm:pb-20">
+    <div class="flex flex-wrap gap-2 mb-6">
+      <span class="chip"><span class="dot" aria-hidden="true"></span> Main project</span>
+      <span class="chip">Apache Kafka</span><span class="chip">Spark Structured Streaming</span>
+      <span class="chip">Delta Lake · Snowflake</span><span class="chip">AWS</span>
+    </div>
+    <h1 class="text-4xl sm:text-5xl lg:text-6xl font-bold leading-[1.05] tracking-tight max-w-3xl">
+      Real-Time Streaming and <span class="text-cyanx">Data Engineering Pipelines</span>
+    </h1>
+    <p class="mt-6 text-lg text-slate-300 leading-relaxed max-w-3xl">
+      A streaming data platform that ingests high-velocity event streams — IoT sensor readings, website
+      clickstream and financial transactions — validates and enriches every record in flight, aggregates
+      them in event-time windows, and serves live analytics dashboards seconds after the event happens,
+      instead of hours later in an overnight batch job.
+    </p>
+    <p class="mt-4 text-slate-400 max-w-3xl leading-relaxed">
+      By <strong class="text-slate-200">Thirupathi Reddy</strong>, MSc Computer Science student at the
+      University of East London (expected January 2027), based in London. The production architecture is
+      designed around Kafka, Spark Structured Streaming, Delta Lake / Snowflake, Airflow, dbt and AWS;
+      the interactive demo on this page and the accompanying Python code run the same pipeline logic on
+      <strong class="text-amberx">simulated event data</strong>.
+    </p>
+    <div class="mt-8 flex flex-wrap gap-3">
+      <a href="#demo" class="inline-flex items-center gap-2 bg-cyanx text-[#04222b] font-semibold px-5 py-3 rounded-xl hover:bg-cyan-300">▶ Run the streaming demo</a>
+      <a href="https://github.com/Thiru2646/real-time-streaming-data-pipelines" target="_blank" rel="noopener" class="inline-flex items-center gap-2 border border-line bg-panel px-5 py-3 rounded-xl font-medium hover:border-cyanx/60">View code on GitHub ↗</a>
+      <a href="#architecture" class="inline-flex items-center gap-2 border border-line bg-panel px-5 py-3 rounded-xl font-medium hover:border-cyanx/60">See the architecture</a>
+    </div>
+
+    <!-- hero pipeline strip -->
+    <div class="mt-12 card p-4 sm:p-5" aria-label="Pipeline overview">
+      <div class="flex flex-col sm:flex-row sm:items-stretch gap-2 font-mono text-[13px]">
+        <div class="flex-1 rounded-lg bg-panel2 border border-line px-3 py-3"><span class="text-cyanx">SOURCES</span><br><span class="text-slate-300">IoT · clickstream · transactions</span></div>
+        <div class="grid place-items-center text-cyanx rotate-90 sm:rotate-0" aria-hidden="true">→</div>
+        <div class="flex-1 rounded-lg bg-panel2 border border-line px-3 py-3"><span class="text-cyanx">KAFKA</span><br><span class="text-slate-300">durable event log</span></div>
+        <div class="grid place-items-center text-cyanx rotate-90 sm:rotate-0" aria-hidden="true">→</div>
+        <div class="flex-1 rounded-lg bg-panel2 border border-line px-3 py-3"><span class="text-cyanx">SPARK STREAMING</span><br><span class="text-slate-300">validate · aggregate</span></div>
+        <div class="grid place-items-center text-cyanx rotate-90 sm:rotate-0" aria-hidden="true">→</div>
+        <div class="flex-1 rounded-lg bg-panel2 border border-line px-3 py-3"><span class="text-cyanx">DELTA / SNOWFLAKE</span><br><span class="text-slate-300">curated tables</span></div>
+        <div class="grid place-items-center text-cyanx rotate-90 sm:rotate-0" aria-hidden="true">→</div>
+        <div class="flex-1 rounded-lg bg-panel2 border border-line px-3 py-3"><span class="text-mint">DASHBOARDS</span><br><span class="text-slate-300">live analytics</span></div>
+      </div>
+      <p class="mt-3 text-sm text-slate-400">Design target: event-to-dashboard latency under 5 seconds at sustained load, with exactly-once delivery into the serving layer and every rejected record preserved in a dead-letter queue for inspection.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Problem / Solution ===== -->
+<section class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+  <div class="grid lg:grid-cols-2 gap-6">
+    <article class="card p-6 sm:p-8">
+      <p class="font-mono text-xs tracking-widest text-rosex">THE PROBLEM</p>
+      <h2 class="text-2xl sm:text-3xl font-bold mt-2">Batch pipelines answer yesterday's questions</h2>
+      <div class="mt-4 space-y-4 text-slate-300 leading-relaxed">
+        <p>Most organisations still move data in overnight batches: extract at midnight, transform for a few hours, and publish dashboards by morning. That model breaks down the moment a decision depends on what is happening <em>now</em> — a sensor drifting out of tolerance on a production line, a payment-fraud pattern forming across thousands of transactions, or a checkout funnel collapsing during a campaign.</p>
+        <p>Streaming data also fails in ways batch data does not. Events arrive out of order and late. Producers deploy new schema versions without warning. A single malformed record can crash a consumer. Traffic spikes to ten times the average for a few minutes, then disappears. A pipeline that cannot absorb those realities either loses data silently or falls behind until its "real-time" output is stale.</p>
+        <ul class="space-y-2 text-[15px]">
+          <li class="flex gap-2"><span class="text-rosex">▸</span> Decisions delayed by hours because data lands in daily batches.</li>
+          <li class="flex gap-2"><span class="text-rosex">▸</span> Bad records poisoning downstream tables, or crashing jobs outright.</li>
+          <li class="flex gap-2"><span class="text-rosex">▸</span> Duplicates after retries inflating counts and revenue figures.</li>
+          <li class="flex gap-2"><span class="text-rosex">▸</span> No visibility: nobody knows the pipeline is broken until a dashboard looks wrong.</li>
+        </ul>
+      </div>
+    </article>
+    <article class="card p-6 sm:p-8">
+      <p class="font-mono text-xs tracking-widest text-mint">THE SOLUTION</p>
+      <h2 class="text-2xl sm:text-3xl font-bold mt-2">A streaming platform built for messy, fast data</h2>
+      <div class="mt-4 space-y-4 text-slate-300 leading-relaxed">
+        <p>This project designs and prototypes an end-to-end streaming platform. Event producers publish to <strong class="text-slate-100">Apache Kafka</strong>, which acts as a durable, replayable log. <strong class="text-slate-100">Apache Spark Structured Streaming</strong> consumes the topics continuously: each micro-batch is schema-validated, checked against data-quality rules, deduplicated, enriched and aggregated into event-time windows. Clean results land in <strong class="text-slate-100">Delta Lake / Snowflake</strong> tables that power live dashboards; rejected records go to a <strong class="text-slate-100">dead-letter queue</strong> with the reason attached, never silently dropped.</p>
+        <p><strong class="text-slate-100">Airflow</strong> orchestrates the batch side — backfills, reprocessing and scheduled reconciliation — while <strong class="text-slate-100">dbt</strong> manages tested SQL transformations on the curated layer. The whole design targets <strong class="text-slate-100">AWS</strong> (MSK, EMR / Glue, S3, Snowflake) with metrics, alerting and data-quality monitoring throughout.</p>
+        <ul class="space-y-2 text-[15px]">
+          <li class="flex gap-2"><span class="text-mint">▸</span> Seconds-level freshness instead of overnight batches.</li>
+          <li class="flex gap-2"><span class="text-mint">▸</span> Schema registry + quality gates so bad data is quarantined, not propagated.</li>
+          <li class="flex gap-2"><span class="text-mint">▸</span> Exactly-once semantics: retries never double-count.</li>
+          <li class="flex gap-2"><span class="text-mint">▸</span> Watermarks and late-data handling so out-of-order events still count correctly.</li>
+        </ul>
+      </div>
+    </article>
+  </div>
+  <div class="mt-6 card p-5 sm:p-6 border-amberx/40 bg-amberx/5">
+    <p class="text-[15px] leading-relaxed text-amber-100/90"><strong class="text-amberx">An honest note on scope.</strong>
+    Kafka, Spark and AWS in this project are a <strong>production design</strong>, documented in full below and in the report — not a deployed production cluster. The working prototype is the interactive demo on this page plus the Python pipeline code in the repository, both running the same validation, aggregation and dead-letter logic on <strong>simulated event streams</strong>. No simulated figure on this page is presented as real-world data.</p>
+  </div>
+</section>
+
+<!-- ===== Interactive demo ===== -->
+<section id="demo" class="border-y border-line bg-[#090f1c]">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+    <p class="font-mono text-xs tracking-widest text-cyanx">INTERACTIVE DEMO</p>
+    <h2 class="text-3xl sm:text-4xl font-bold mt-2">Watch the pipeline process a live event stream</h2>
+    <p class="mt-4 text-slate-300 leading-relaxed max-w-3xl">
+      Press start and a simulated stream of IoT readings, clickstream events and transactions flows through the
+      five pipeline stages. Watch throughput, end-to-end latency, data-quality pass rate and the dead-letter queue
+      react in real time. Try injecting a traffic spike, a burst of malformed records, or late-arriving events —
+      the three failure modes streaming pipelines have to survive.
+    </p>
+    <p class="mt-3 inline-flex items-center gap-2 text-sm font-medium text-amberx bg-amberx/10 border border-amberx/40 rounded-full px-3.5 py-1.5">
+      ⚠ Simulated data — generated in your browser to demonstrate pipeline behaviour, not real-world events.
+    </p>
+
+    <!-- controls -->
+    <div class="mt-8 card p-4 sm:p-5">
+      <div class="flex flex-wrap items-center gap-3">
+        <button id="btnToggle" class="bg-cyanx text-[#04222b] font-semibold px-5 py-2.5 rounded-xl hover:bg-cyan-300 min-w-[7.5rem]">▶ Start stream</button>
+        <button id="btnReset" class="border border-line bg-panel2 px-4 py-2.5 rounded-xl font-medium hover:border-cyanx/60">Reset</button>
+        <span class="flex items-center gap-2 text-sm text-slate-300"><span id="statusDot" class="dot paused"></span><span id="statusText">Stream paused</span></span>
+        <span class="hidden sm:inline text-slate-600" aria-hidden="true">|</span>
+        <label class="flex items-center gap-2 text-sm text-slate-300">Base rate
+          <input id="rateRange" type="range" min="20" max="400" step="10" value="120" class="w-28 sm:w-36" aria-label="Base event rate per second">
+          <span class="font-mono text-cyanx" id="rateLabel">120/s</span>
+        </label>
+        <label class="flex items-center gap-2 text-sm text-slate-300">Source mix
+          <select id="mixSelect" aria-label="Source mix">
+            <option value="balanced">Balanced</option>
+            <option value="iot">IoT-heavy</option>
+            <option value="click">Clickstream-heavy</option>
+            <option value="txn">Transaction-heavy</option>
+          </select>
+        </label>
+      </div>
+      <div class="mt-4 flex flex-wrap gap-2.5">
+        <span class="text-sm text-slate-400 py-2">Inject a failure mode:</span>
+        <button id="btnSpike" class="border border-amberx/50 text-amberx px-4 py-2 rounded-xl text-sm font-medium hover:bg-amberx/10">⚡ Traffic spike ×5 (8s)</button>
+        <button id="btnBad" class="border border-rosex/50 text-rosex px-4 py-2 rounded-xl text-sm font-medium hover:bg-rosex/10">✕ Malformed burst (8s)</button>
+        <button id="btnLate" class="border border-violet-400/50 text-violet-300 px-4 py-2 rounded-xl text-sm font-medium hover:bg-violet-400/10">◷ Late events (8s)</button>
+      </div>
+      <p id="injectNote" class="mt-3 text-sm text-slate-400" role="status"></p>
+    </div>
+
+    <!-- counters -->
+    <div class="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="card p-4 sm:p-5"><p class="text-xs uppercase tracking-wider text-slate-400">Throughput</p>
+        <p class="mt-1 font-mono text-3xl text-cyanx"><span id="mEps">0</span><span class="text-base text-slate-400"> ev/s</span></p>
+        <p class="text-sm text-slate-400 mt-1"><span id="mTotal" class="font-mono text-slate-200">0</span> events processed</p></div>
+      <div class="card p-4 sm:p-5"><p class="text-xs uppercase tracking-wider text-slate-400">End-to-end latency (p95)</p>
+        <p class="mt-1 font-mono text-3xl text-mint"><span id="mLat">—</span><span class="text-base text-slate-400"> ms</span></p>
+        <p class="text-sm text-slate-400 mt-1">ingest → served, simulated</p></div>
+      <div class="card p-4 sm:p-5"><p class="text-xs uppercase tracking-wider text-slate-400">Data-quality pass rate</p>
+        <p class="mt-1 font-mono text-3xl text-mint"><span id="mDq">—</span><span class="text-base text-slate-400"> %</span></p>
+        <p class="text-sm text-slate-400 mt-1"><span id="mDlq" class="font-mono text-rosex">0</span> records in dead-letter queue</p></div>
+      <div class="card p-4 sm:p-5"><p class="text-xs uppercase tracking-wider text-slate-400">Late / out-of-order</p>
+        <p class="mt-1 font-mono text-3xl text-violet-300"><span id="mLate">0</span></p>
+        <p class="text-sm text-slate-400 mt-1">accepted within watermark · <span id="mDropped" class="font-mono text-slate-200">0</span> beyond it</p></div>
+    </div>
+
+    <!-- chart + stages -->
+    <div class="mt-5 grid lg:grid-cols-5 gap-5">
+      <div class="card p-4 sm:p-5 lg:col-span-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-semibold">Events per second</h3>
+          <div class="flex gap-4 text-xs text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-[3px] bg-cyanx inline-block rounded"></span>Ingested</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-[3px] bg-mint inline-block rounded"></span>Accepted</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-[3px] bg-rosex inline-block rounded"></span>To DLQ</span>
+          </div>
+        </div>
+        <canvas id="chart" class="w-full mt-3" height="190" role="img" aria-label="Line chart of simulated events per second: ingested, accepted and sent to dead-letter queue"></canvas>
+        <p class="text-xs text-slate-500 mt-2">Rolling 45-second window · updates twice per second · simulated stream</p>
+      </div>
+      <div class="card p-4 sm:p-5 lg:col-span-2">
+        <h3 class="font-semibold">Pipeline stages</h3>
+        <ol class="mt-3 space-y-2" id="stages">
+          <li class="stage rounded-xl border border-line bg-panel2 px-4 py-3 flex items-center justify-between gap-3" data-stage="0">
+            <span class="min-w-0"><span class="font-medium">1 · Ingest</span><span class="block text-xs text-slate-400 truncate">Kafka topics, partitioned by key</span></span>
+            <span class="text-right shrink-0"><span class="pulse text-cyanx" aria-hidden="true">●</span> <span class="font-mono text-sm" data-count>0</span></span></li>
+          <li class="stage rounded-xl border border-line bg-panel2 px-4 py-3 flex items-center justify-between gap-3" data-stage="1">
+            <span class="min-w-0"><span class="font-medium">2 · Validate</span><span class="block text-xs text-slate-400 truncate">Schema registry + quality rules</span></span>
+            <span class="text-right shrink-0"><span class="pulse text-cyanx" aria-hidden="true">●</span> <span class="font-mono text-sm" data-count>0</span></span></li>
+          <li class="stage rounded-xl border border-line bg-panel2 px-4 py-3 flex items-center justify-between gap-3" data-stage="2">
+            <span class="min-w-0"><span class="font-medium">3 · Transform</span><span class="block text-xs text-slate-400 truncate">Dedupe, enrich, normalise</span></span>
+            <span class="text-right shrink-0"><span class="pulse text-cyanx" aria-hidden="true">●</span> <span class="font-mono text-sm" data-count>0</span></span></li>
+          <li class="stage rounded-xl border border-line bg-panel2 px-4 py-3 flex items-center justify-between gap-3" data-stage="3">
+            <span class="min-w-0"><span class="font-medium">4 · Aggregate</span><span class="block text-xs text-slate-400 truncate">Event-time windows + watermark</span></span>
+            <span class="text-right shrink-0"><span class="pulse text-cyanx" aria-hidden="true">●</span> <span class="font-mono text-sm" data-count>0</span></span></li>
+          <li class="stage rounded-xl border border-line bg-panel2 px-4 py-3 flex items-center justify-between gap-3" data-stage="4">
+            <span class="min-w-0"><span class="font-medium">5 · Serve</span><span class="block text-xs text-slate-400 truncate">Delta Lake / Snowflake → dashboards</span></span>
+            <span class="text-right shrink-0"><span class="pulse text-mint" aria-hidden="true">●</span> <span class="font-mono text-sm" data-count>0</span></span></li>
+        </ol>
+        <p class="text-xs text-slate-500 mt-3">Counts are cumulative accepted events reaching each stage. The drop between Ingest and Validate is the dead-letter queue doing its job.</p>
+      </div>
+    </div>
+
+    <!-- windows + log -->
+    <div class="mt-5 grid lg:grid-cols-5 gap-5">
+      <div class="card p-4 sm:p-5 lg:col-span-3">
+        <h3 class="font-semibold">Windowed aggregation <span class="text-slate-400 font-normal text-sm">(tumbling windows, event time)</span></h3>
+        <div class="mt-3 overflow-hidden rounded-xl border border-line">
+          <table class="tbl w-full text-sm">
+            <thead class="bg-panel2"><tr><th>Window</th><th>IoT</th><th>Clicks</th><th>Txns</th><th>Avg txn £</th><th>Status</th></tr></thead>
+            <tbody id="windowBody" class="font-mono text-[13px]">
+              <tr><td colspan="6" class="text-slate-400 font-sans">Start the stream to see windows fill and close.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="text-xs text-slate-500 mt-3">Demo windows close every 10 seconds (1 minute in the production design). Late events arriving inside the watermark update the open window; events beyond it are counted separately rather than corrupting closed results.</p>
+      </div>
+      <div class="card p-4 sm:p-5 lg:col-span-2">
+        <h3 class="font-semibold">Event log</h3>
+        <ul id="eventLog" class="mt-3 space-y-1.5 font-mono text-[12.5px] leading-relaxed h-64 overflow-hidden" aria-live="off">
+          <li class="text-slate-500">Waiting for stream…</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Architecture ===== -->
+<section id="architecture" class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+  <p class="font-mono text-xs tracking-widest text-cyanx">ARCHITECTURE</p>
+  <h2 class="text-3xl sm:text-4xl font-bold mt-2">Production design, layer by layer</h2>
+  <p class="mt-4 text-slate-300 leading-relaxed max-w-3xl">The design follows the medallion pattern — bronze (raw), silver (validated and conformed), gold (aggregated and dashboard-ready) — with streaming for freshness and batch for reconciliation. Each layer has one job, so failures are isolated and any layer can be replayed from the Kafka log or the bronze store.</p>
+
+  <div class="mt-8 card p-4 sm:p-6" role="img" aria-label="Architecture diagram: event sources publish to Kafka; Spark Structured Streaming validates and aggregates into Delta Lake bronze, silver and gold layers and Snowflake; dashboards read the gold layer; Airflow orchestrates batch and backfills; dbt manages transformations; monitoring spans every layer.">
+    <div class="grid gap-3 font-mono text-[13px]">
+      <div class="grid sm:grid-cols-3 gap-3">
+        <div class="rounded-xl border border-line bg-panel2 p-4"><span class="text-cyanx">IoT SENSORS</span><br><span class="text-slate-300">MQTT → Kafka Connect</span><br><span class="text-slate-500">temperature, vibration, GPS</span></div>
+        <div class="rounded-xl border border-line bg-panel2 p-4"><span class="text-cyanx">CLICKSTREAM</span><br><span class="text-slate-300">Web / app SDK → API gateway</span><br><span class="text-slate-500">page views, clicks, sessions</span></div>
+        <div class="rounded-xl border border-line bg-panel2 p-4"><span class="text-cyanx">TRANSACTIONS</span><br><span class="text-slate-300">CDC (Debezium) + payment events</span><br><span class="text-slate-500">orders, payments, refunds</span></div>
+      </div>
+      <div class="text-center text-cyanx" aria-hidden="true">↓ &nbsp; Avro / JSON Schema, registered &amp; versioned &nbsp; ↓</div>
+      <div class="rounded-xl border border-cyanx/50 bg-cyanx/5 p-4 text-center">
+        <span class="text-cyanx font-semibold">APACHE KAFKA (AWS MSK)</span>
+        <span class="block text-slate-300 mt-1">Durable partitioned log · schema registry · dead-letter topics · replay from any offset</span>
+      </div>
+      <div class="text-center text-cyanx" aria-hidden="true">↓</div>
+      <div class="rounded-xl border border-cyanx/50 bg-cyanx/5 p-4 text-center">
+        <span class="text-cyanx font-semibold">APACHE SPARK STRUCTURED STREAMING (EMR / Glue)</span>
+        <span class="block text-slate-300 mt-1">Validate → deduplicate → enrich → event-time windowed aggregation · watermarks · checkpointed state · exactly-once sink</span>
+      </div>
+      <div class="text-center text-cyanx" aria-hidden="true">↓</div>
+      <div class="grid sm:grid-cols-3 gap-3">
+        <div class="rounded-xl border border-line bg-panel2 p-4"><span class="text-amberx">BRONZE</span><br><span class="text-slate-300">Raw events, Delta Lake on S3</span><br><span class="text-slate-500">append-only, full history</span></div>
+        <div class="rounded-xl border border-line bg-panel2 p-4"><span class="text-slate-200">SILVER</span><br><span class="text-slate-300">Validated, conformed, deduplicated</span><br><span class="text-slate-500">dbt-tested models</span></div>
+        <div class="rounded-xl border border-mint/50 bg-mint/5 p-4"><span class="text-mint">GOLD</span><br><span class="text-slate-300">Aggregates in Snowflake</span><br><span class="text-slate-500">dashboard-ready tables</span></div>
+      </div>
+      <div class="text-center text-mint" aria-hidden="true">↓</div>
+      <div class="grid sm:grid-cols-3 gap-3">
+        <div class="rounded-xl border border-line bg-panel2 p-4 text-center"><span class="text-mint">LIVE DASHBOARDS</span><br><span class="text-slate-400">operations &amp; product analytics</span></div>
+        <div class="rounded-xl border border-line bg-panel2 p-4 text-center"><span class="text-mint">ALERTS</span><br><span class="text-slate-400">threshold &amp; anomaly notifications</span></div>
+        <div class="rounded-xl border border-line bg-panel2 p-4 text-center"><span class="text-mint">ML FEATURES</span><br><span class="text-slate-400">fresh features for models</span></div>
+      </div>
+      <div class="grid sm:grid-cols-3 gap-3 pt-1">
+        <div class="rounded-xl border border-dashed border-line p-3 text-center text-slate-400">Airflow — backfills, reconciliation, batch jobs</div>
+        <div class="rounded-xl border border-dashed border-line p-3 text-center text-slate-400">dbt — tested SQL transformations, lineage</div>
+        <div class="rounded-xl border border-dashed border-line p-3 text-center text-slate-400">Observability — metrics, logs, DQ monitors, alerts</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-6 grid md:grid-cols-3 gap-5">
+    <div class="card p-6"><h3 class="font-semibold text-lg">Why Kafka in the middle?</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Kafka decouples producers from consumers and turns the stream into a durable, replayable log. If the Spark job is down for an hour, events wait safely in the topic; when it restarts it resumes from its last committed offset. If a bug corrupts a downstream table, the raw events can be replayed to rebuild it. Partitioning by entity key (device ID, user ID, account ID) preserves per-entity ordering while scaling horizontally.</p></div>
+    <div class="card p-6"><h3 class="font-semibold text-lg">Why Spark Structured Streaming?</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">It treats a stream as an unbounded table and reuses the DataFrame/SQL API, so the same transformation code serves streaming and batch. Built-in event-time windows, watermarks, stateful aggregation and checkpointing cover the hard parts of streaming, and the Delta Lake sink provides the transactional guarantees exactly-once delivery needs.</p></div>
+    <div class="card p-6"><h3 class="font-semibold text-lg">Why keep batch at all?</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Streaming optimises for freshness; batch optimises for correctness. Airflow-scheduled reconciliation jobs recompute aggregates from the bronze layer and compare them with the streamed results, catching drift. Backfills after an incident use the same path. This is the pragmatic core of the design: stream for speed, batch for proof.</p></div>
+  </div>
+</section>
+
+<!-- ===== How it works ===== -->
+<section class="border-y border-line bg-[#090f1c]">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+    <p class="font-mono text-xs tracking-widest text-cyanx">HOW IT WORKS</p>
+    <h2 class="text-3xl sm:text-4xl font-bold mt-2">The life of one event, step by step</h2>
+    <ol class="mt-8 grid md:grid-cols-2 gap-5">
+      <li class="card p-6"><p class="font-mono text-cyanx text-sm">STEP 1 · PRODUCE</p><h3 class="font-semibold text-lg mt-1">An event is published</h3>
+        <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">A sensor, browser SDK or payment service emits a small JSON/Avro record with an event ID, entity key, event timestamp and payload. The producer serialises it against a schema fetched from the schema registry, so a breaking schema change is rejected at publish time, not discovered downstream.</p></li>
+      <li class="card p-6"><p class="font-mono text-cyanx text-sm">STEP 2 · INGEST</p><h3 class="font-semibold text-lg mt-1">Kafka stores it durably</h3>
+        <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">The record lands in a partitioned topic (for example <span class="font-mono text-[13px] text-slate-100">iot.telemetry.v1</span>), keyed by device ID so all readings from one device stay in order. Replication across brokers means the event survives a broker failure, and retention (days, not minutes) gives consumers time to recover and replay.</p></li>
+      <li class="card p-6"><p class="font-mono text-cyanx text-sm">STEP 3 · VALIDATE</p><h3 class="font-semibold text-lg mt-1">Schema and quality gates</h3>
+        <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Spark reads a micro-batch and checks every record: required fields present, types correct, values in plausible ranges (a temperature of 9,999&nbsp;°C is a sensor fault, not weather), timestamps not absurdly in the future. Failures are written to a dead-letter topic with the failure reason and original payload — quarantined, inspectable, replayable after a fix.</p></li>
+      <li class="card p-6"><p class="font-mono text-cyanx text-sm">STEP 4 · TRANSFORM</p><h3 class="font-semibold text-lg mt-1">Deduplicate and enrich</h3>
+        <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Retries and at-least-once delivery mean the same event can arrive twice, so records are deduplicated on event ID within a state store. Valid events are then enriched — device metadata joined from a reference table, currency normalised, user segment attached — and written to the silver layer in a single conformed shape.</p></li>
+      <li class="card p-6"><p class="font-mono text-cyanx text-sm">STEP 5 · AGGREGATE</p><h3 class="font-semibold text-lg mt-1">Event-time windows with a watermark</h3>
+        <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Aggregations (events per minute, average transaction value, error rate) are computed on <em>event time</em> — when the event happened — not arrival time. A watermark (for example, 2 minutes) declares how late an event may be and still update its window; anything later is routed aside and counted, so windows can close and state can be cleaned up.</p></li>
+      <li class="card p-6"><p class="font-mono text-cyanx text-sm">STEP 6 · SERVE</p><h3 class="font-semibold text-lg mt-1">Exactly-once into the serving layer</h3>
+        <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Each micro-batch commits transactionally to Delta Lake / Snowflake together with its Kafka offsets, via checkpointing. If the job crashes mid-batch and restarts, it reprocesses from the last committed offset and the sink ignores the duplicate commit — dashboards never double-count, even across failures.</p></li>
+      <li class="card p-6"><p class="font-mono text-cyanx text-sm">STEP 7 · CONSUME</p><h3 class="font-semibold text-lg mt-1">Dashboards and alerts</h3>
+        <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Gold-layer tables feed live dashboards that refresh in seconds. Threshold and anomaly alerts watch the same aggregates — a spike in failed payments or a silent sensor fleet pages the team while the problem is still small.</p></li>
+      <li class="card p-6"><p class="font-mono text-cyanx text-sm">STEP 8 · RECONCILE</p><h3 class="font-semibold text-lg mt-1">Batch proof and backfill</h3>
+        <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Airflow runs scheduled reconciliation: recompute yesterday's aggregates from the raw bronze layer with dbt models and diff them against the streamed results. Any drift raises an alert with a ready-made backfill path — replay the topic range, rerun the models, republish.</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ===== Data sources ===== -->
+<section class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+  <p class="font-mono text-xs tracking-widest text-cyanx">DATA SOURCES</p>
+  <h2 class="text-3xl sm:text-4xl font-bold mt-2">Three streams, three different shapes of hard</h2>
+  <p class="mt-4 text-slate-300 leading-relaxed max-w-3xl">The platform is designed around three representative event sources. Each stresses the pipeline differently — volume, burstiness and correctness — which is exactly why they make a good test bed. The demo above simulates all three.</p>
+  <div class="mt-8 grid lg:grid-cols-3 gap-5">
+    <article class="card p-6">
+      <h3 class="font-semibold text-lg">🌡 IoT sensor telemetry</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">High-frequency, small, regular readings from fleets of devices. The challenges are volume, silent device failure, clock drift and physically impossible values from faulty sensors.</p>
+      <pre class="mt-4 bg-panel2 border border-line rounded-xl p-3.5 font-mono text-[12.5px] text-slate-300">{
+  "event_id": "iot-8f31c2",
+  "device_id": "sensor-1042",
+  "event_time": "2026-12-14T13:52:07Z",
+  "temperature_c": 21.4,
+  "humidity_pct": 46.2,
+  "battery_pct": 87
+}</pre>
+      <p class="mt-3 text-sm text-slate-400">Quality rules: temperature −40…85&nbsp;°C, humidity 0…100%, battery 0…100%, timestamp within 5&nbsp;min of arrival.</p>
+    </article>
+    <article class="card p-6">
+      <h3 class="font-semibold text-lg">🖱 Website clickstream</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Bursty, session-based user behaviour. Traffic multiplies during campaigns, events arrive out of order from mobile clients, and schemas evolve as product teams ship new page types.</p>
+      <pre class="mt-4 bg-panel2 border border-line rounded-xl p-3.5 font-mono text-[12.5px] text-slate-300">{
+  "event_id": "clk-51ad90",
+  "user_id": "user-7731",
+  "session_id": "sess-2291",
+  "event_time": "2026-12-14T13:52:09Z",
+  "event_type": "add_to_cart",
+  "page": "/products/headphones",
+  "device": "mobile"
+}</pre>
+      <p class="mt-3 text-sm text-slate-400">Quality rules: known event types only, session ID required, bot traffic filtered by user-agent rules.</p>
+    </article>
+    <article class="card p-6">
+      <h3 class="font-semibold text-lg">💳 Financial transactions</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Lower volume, zero tolerance for loss or duplication. Every record affects money, so exactly-once delivery, auditability and reconciliation matter more than raw speed.</p>
+      <pre class="mt-4 bg-panel2 border border-line rounded-xl p-3.5 font-mono text-[12.5px] text-slate-300">{
+  "event_id": "txn-2b77e1",
+  "account_id": "acct-5510",
+  "event_time": "2026-12-14T13:52:11Z",
+  "type": "payment",
+  "amount_gbp": 129.99,
+  "currency": "GBP",
+  "status": "authorised"
+}</pre>
+      <p class="mt-3 text-sm text-slate-400">Quality rules: amount &gt; 0, valid ISO currency, status in allowed set, idempotency key required.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ===== Tech stack ===== -->
+<section class="border-y border-line bg-[#090f1c]">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+    <p class="font-mono text-xs tracking-widest text-cyanx">TECH STACK</p>
+    <h2 class="text-3xl sm:text-4xl font-bold mt-2">Tools chosen for the job, not the résumé</h2>
+    <div class="mt-8 card overflow-hidden">
+      <table class="tbl w-full text-[15px]">
+        <thead class="bg-panel2"><tr><th class="w-[26%]">Layer</th><th class="w-[30%]">Technology</th><th>Why it is there</th></tr></thead>
+        <tbody class="text-slate-300">
+          <tr><td class="font-medium text-slate-100">Ingestion</td><td class="font-mono text-[13.5px]">Apache Kafka (AWS MSK)</td><td>Durable, partitioned, replayable event log; decouples producers from consumers and absorbs traffic spikes.</td></tr>
+          <tr><td class="font-medium text-slate-100">Schema management</td><td class="font-mono text-[13.5px]">Schema Registry (Avro / JSON Schema)</td><td>Versioned contracts with compatibility checks, so producers cannot silently break consumers.</td></tr>
+          <tr><td class="font-medium text-slate-100">Stream processing</td><td class="font-mono text-[13.5px]">Spark Structured Streaming</td><td>Event-time windows, watermarks, stateful aggregation and checkpointing with a DataFrame/SQL API shared with batch.</td></tr>
+          <tr><td class="font-medium text-slate-100">Storage</td><td class="font-mono text-[13.5px]">Delta Lake on S3 · Snowflake</td><td>ACID transactions on the lake for exactly-once sinks; Snowflake serves fast dashboard queries on gold tables.</td></tr>
+          <tr><td class="font-medium text-slate-100">Transformation</td><td class="font-mono text-[13.5px]">dbt</td><td>Version-controlled, tested SQL models for the silver/gold layers with built-in lineage and documentation.</td></tr>
+          <tr><td class="font-medium text-slate-100">Orchestration</td><td class="font-mono text-[13.5px]">Apache Airflow</td><td>Schedules backfills, reconciliation and batch jobs with retries, dependencies and alerting.</td></tr>
+          <tr><td class="font-medium text-slate-100">Cloud</td><td class="font-mono text-[13.5px]">AWS (MSK, EMR/Glue, S3, IAM)</td><td>Managed services remove cluster babysitting; IAM and VPC controls keep data access auditable.</td></tr>
+          <tr><td class="font-medium text-slate-100">Prototype</td><td class="font-mono text-[13.5px]">Python · this page's demo</td><td>The repository's Python pipeline implements the same validation, windowing and DLQ logic locally on simulated streams, with unit tests.</td></tr>
+          <tr><td class="font-medium text-slate-100">Observability</td><td class="font-mono text-[13.5px]">Metrics, structured logs, DQ monitors</td><td>Consumer lag, throughput, latency and quality pass-rates are first-class outputs, alerted on like product metrics.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Key features ===== -->
+<section id="features" class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+  <p class="font-mono text-xs tracking-widest text-cyanx">KEY FEATURES</p>
+  <h2 class="text-3xl sm:text-4xl font-bold mt-2">The guarantees that make streaming trustworthy</h2>
+  <div class="mt-8 grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+    <article class="card p-6"><h3 class="font-semibold text-lg">✓ Exactly-once delivery</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Kafka offsets and sink writes commit together through Spark checkpointing and Delta Lake transactions. A crash mid-micro-batch replays safely: the reprocessed batch produces the same commit, and the sink deduplicates it. Counts, sums and revenue figures stay correct across failures and retries — the property transaction data demands.</p></article>
+    <article class="card p-6"><h3 class="font-semibold text-lg">▦ Schema registry &amp; evolution</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Every topic has a registered, versioned schema with backward-compatibility enforcement. Adding an optional field is fine; renaming or retyping a field is rejected before it reaches consumers. This turns the most common streaming outage — a producer silently changing shape — into a failed deployment instead.</p></article>
+    <article class="card p-6"><h3 class="font-semibold text-lg">✕ Dead-letter queue</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Records that fail validation are never dropped and never block the stream. They are written to a dead-letter topic with the original payload, the failed rule and the pipeline version. Engineers inspect, fix the producer or the rule, then replay the DLQ. In the demo, watch the DLQ counter during a malformed burst.</p></article>
+    <article class="card p-6"><h3 class="font-semibold text-lg">◷ Late &amp; out-of-order data</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Mobile clients buffer events, sensors lose connectivity, clocks drift. Event-time processing with a watermark lets late events update their correct window instead of polluting the current one, while bounding state so memory stays finite. Events beyond the watermark are counted and reported, not silently absorbed.</p></article>
+    <article class="card p-6"><h3 class="font-semibold text-lg">≋ Backpressure &amp; spike absorption</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Kafka absorbs the spike; Spark controls how much it pulls per micro-batch (max offsets per trigger) and scales executors under load. Latency rises gracefully instead of the job falling over — try the ×5 traffic spike in the demo and watch p95 latency bend, then recover.</p></article>
+    <article class="card p-6"><h3 class="font-semibold text-lg">↺ Replay &amp; backfill</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Because raw events are retained in Kafka and the bronze layer, any downstream table can be rebuilt from any point in time. Bug fixes, new aggregation logic and historical backfills all use the same replay path, orchestrated by Airflow — no special-case recovery scripts.</p></article>
+  </div>
+</section>
+
+<!-- ===== Data quality & observability ===== -->
+<section class="border-y border-line bg-[#090f1c]">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+    <p class="font-mono text-xs tracking-widest text-cyanx">DATA QUALITY &amp; OBSERVABILITY</p>
+    <h2 class="text-3xl sm:text-4xl font-bold mt-2">If you cannot see it, you cannot trust it</h2>
+    <div class="mt-6 grid lg:grid-cols-2 gap-8">
+      <div class="space-y-4 text-slate-300 leading-relaxed">
+        <p>A streaming pipeline that fails silently is worse than a batch job that fails loudly, because dashboards keep updating with wrong numbers. This design treats quality and observability as pipeline outputs in their own right, not afterthoughts.</p>
+        <p><strong class="text-slate-100">Quality gates run in the stream.</strong> Every record passes schema validation plus semantic rules (ranges, allowed values, referential checks against reference data). Aggregates carry their own checks: row-count and volume anomaly detection per window, null-rate monitoring, and freshness SLAs per topic. A breach alerts with the offending rule and sample records attached.</p>
+        <p><strong class="text-slate-100">Operational metrics are emitted continuously:</strong> consumer lag per partition (the earliest warning of trouble), micro-batch duration, records in/out per stage, DLQ rate, watermark delay and end-to-end latency percentiles. Dashboards show pipeline health next to business metrics, so a stale chart is visibly stale.</p>
+        <p><strong class="text-slate-100">Lineage closes the loop.</strong> dbt documentation and column-level lineage connect every dashboard figure back to its source topic and transformation, so when a number is questioned the answer is a click away, not an investigation.</p>
+      </div>
+      <div class="card overflow-hidden self-start">
+        <table class="tbl w-full text-[15px]">
+          <thead class="bg-panel2"><tr><th>Check</th><th>Where</th><th>On failure</th></tr></thead>
+          <tbody class="text-slate-300">
+            <tr><td class="font-medium text-slate-100">Schema conformance</td><td>Producer + ingest</td><td>Reject to DLQ with reason</td></tr>
+            <tr><td class="font-medium text-slate-100">Value ranges &amp; allowed sets</td><td>Validate stage</td><td>Quarantine record, count rule hits</td></tr>
+            <tr><td class="font-medium text-slate-100">Duplicate event IDs</td><td>Transform stage</td><td>Deduplicate, emit duplicate rate</td></tr>
+            <tr><td class="font-medium text-slate-100">Freshness / consumer lag</td><td>Continuous monitor</td><td>Alert when lag breaches SLA</td></tr>
+            <tr><td class="font-medium text-slate-100">Volume anomaly per window</td><td>Aggregate stage</td><td>Alert with window comparison</td></tr>
+            <tr><td class="font-medium text-slate-100">Stream vs batch reconciliation</td><td>Airflow, scheduled</td><td>Alert + prepared backfill</td></tr>
+            <tr><td class="font-medium text-slate-100">dbt model tests</td><td>Silver / gold layers</td><td>Block publish of bad tables</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Challenges ===== -->
+<section class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+  <p class="font-mono text-xs tracking-widest text-cyanx">CHALLENGES &amp; TRADE-OFFS</p>
+  <h2 class="text-3xl sm:text-4xl font-bold mt-2">Where streaming gets genuinely hard</h2>
+  <div class="mt-8 space-y-5">
+    <article class="card p-6 sm:p-7 grid md:grid-cols-[1fr_2fr] gap-4">
+      <h3 class="font-semibold text-lg">Freshness vs completeness</h3>
+      <p class="text-slate-300 leading-relaxed text-[15px]">A window can be published immediately (fresh but missing late events) or after the watermark (complete but delayed). There is no universally right answer, so the design makes it explicit per use case: operational dashboards publish early results that update as late data arrives, while financial aggregates wait for completeness and are reconciled against batch. The watermark is a business decision expressed in code.</p>
+    </article>
+    <article class="card p-6 sm:p-7 grid md:grid-cols-[1fr_2fr] gap-4">
+      <h3 class="font-semibold text-lg">State growth</h3>
+      <p class="text-slate-300 leading-relaxed text-[15px]">Deduplication and windowed aggregation keep state, and unbounded state eventually kills a streaming job. Watermarks bound window state; deduplication uses a time-bounded store keyed on event ID. Choosing those bounds is a trade-off between correctness for very late data and operational safety — monitored via state-store metrics so growth is visible before it is fatal.</p>
+    </article>
+    <article class="card p-6 sm:p-7 grid md:grid-cols-[1fr_2fr] gap-4">
+      <h3 class="font-semibold text-lg">Schema evolution across teams</h3>
+      <p class="text-slate-300 leading-relaxed text-[15px]">Producers and consumers deploy independently, so contracts must evolve compatibly. The registry enforces backward compatibility, topics are versioned (<span class="font-mono text-[13px]">.v1</span>, <span class="font-mono text-[13px]">.v2</span>) for breaking changes, and consumers tolerate unknown fields. The hard part is organisational — agreeing ownership — and the tooling exists to make the agreement enforceable.</p>
+    </article>
+    <article class="card p-6 sm:p-7 grid md:grid-cols-[1fr_2fr] gap-4">
+      <h3 class="font-semibold text-lg">Cost of always-on infrastructure</h3>
+      <p class="text-slate-300 leading-relaxed text-[15px]">Streaming clusters run 24/7, unlike batch jobs that run for an hour. The design controls cost with autoscaling executors, right-sized micro-batch triggers, tiered storage (hot aggregates in Snowflake, raw history in cheap S3/Delta) and a honest rule: only stream what someone acts on in minutes; everything else stays batch.</p>
+    </article>
+    <article class="card p-6 sm:p-7 grid md:grid-cols-[1fr_2fr] gap-4">
+      <h3 class="font-semibold text-lg">Testing streaming logic</h3>
+      <p class="text-slate-300 leading-relaxed text-[15px]">Time-dependent, stateful logic is hard to test. The prototype addresses this by separating pure transformation functions (validation, enrichment, window assignment) from the streaming runtime, so they are unit-tested deterministically; integration tests replay recorded event fixtures — including late, duplicate and malformed records — through the pipeline and assert on windows and DLQ contents.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ===== Report summary ===== -->
+<section id="report" class="border-y border-line bg-[#090f1c]">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+    <p class="font-mono text-xs tracking-widest text-cyanx">REPORT SUMMARY</p>
+    <h2 class="text-3xl sm:text-4xl font-bold mt-2">What the full report covers</h2>
+    <div class="mt-6 grid lg:grid-cols-3 gap-8">
+      <div class="lg:col-span-2 space-y-4 text-slate-300 leading-relaxed">
+        <p>The accompanying report (<span class="font-mono text-[13.5px] text-slate-100">REPORT.md</span> in the repository) documents the project end to end: the motivation for moving from batch to streaming, a review of the core concepts (event time vs processing time, watermarks, exactly-once semantics, the medallion architecture), and the full production design across ingestion, processing, storage, orchestration and observability.</p>
+        <p>It then describes the working prototype — the Python pipeline and this interactive demo — including how simulated event generators produce realistic IoT, clickstream and transaction streams with injected malformed, duplicate and late records; how the validation, deduplication, windowing and dead-letter logic behaves under each failure mode; and how the unit tests verify that behaviour deterministically.</p>
+        <p>Evaluation is deliberately honest about scope: the prototype demonstrates correctness of the pipeline logic on simulated data, while throughput and latency figures for the production design are stated as design targets derived from the architecture, not measurements from a deployed cluster. Limitations — single-node prototype, simulated sources, no real schema-registry deployment — are stated plainly, with the path from prototype to production mapped out.</p>
+      </div>
+      <div class="card p-6 self-start">
+        <h3 class="font-semibold">Report contents</h3>
+        <ol class="mt-3 space-y-2 text-[15px] text-slate-300 list-decimal list-inside">
+          <li>Introduction &amp; objectives</li>
+          <li>Background: batch vs streaming</li>
+          <li>Requirements &amp; design goals</li>
+          <li>Production architecture</li>
+          <li>Data model &amp; schemas</li>
+          <li>Prototype implementation</li>
+          <li>Data quality &amp; observability</li>
+          <li>Testing &amp; evaluation</li>
+          <li>Limitations &amp; trade-offs</li>
+          <li>Future work &amp; conclusion</li>
+        </ol>
+        <a href="https://github.com/Thiru2646/real-time-streaming-data-pipelines" target="_blank" rel="noopener" class="mt-5 inline-flex items-center gap-2 text-cyanx font-medium py-2">Read the report on GitHub ↗</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Future work ===== -->
+<section class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+  <p class="font-mono text-xs tracking-widest text-cyanx">FUTURE WORK</p>
+  <h2 class="text-3xl sm:text-4xl font-bold mt-2">From prototype to production</h2>
+  <div class="mt-8 grid md:grid-cols-2 lg:grid-cols-4 gap-5">
+    <article class="card p-6"><p class="font-mono text-xs text-cyanx">PHASE 1</p><h3 class="font-semibold mt-1.5">Deploy the real stack</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Stand up MSK, a schema registry and Spark Structured Streaming on EMR, porting the prototype's validation and windowing logic to PySpark and measuring true throughput and latency under load.</p></article>
+    <article class="card p-6"><p class="font-mono text-xs text-cyanx">PHASE 2</p><h3 class="font-semibold mt-1.5">Real data sources</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Replace simulated generators with live feeds — public IoT and clickstream datasets first, then CDC from a transactional database with Debezium — and harden quality rules against real-world mess.</p></article>
+    <article class="card p-6"><p class="font-mono text-xs text-cyanx">PHASE 3</p><h3 class="font-semibold mt-1.5">Stream processing depth</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Add stream-stream joins (clicks joined to purchases within a session window), complex event patterns for fraud signals, and a comparison against Apache Flink for true record-at-a-time processing.</p></article>
+    <article class="card p-6"><p class="font-mono text-xs text-cyanx">PHASE 4</p><h3 class="font-semibold mt-1.5">ML &amp; productisation</h3>
+      <p class="mt-2 text-slate-300 leading-relaxed text-[15px]">Serve fresh features to anomaly-detection models, add a self-service topic catalogue with data contracts, and automate DLQ triage so recurring bad records open tickets against the producing team.</p></article>
+  </div>
+</section>
+
+<!-- ===== Code & links ===== -->
+<section class="border-t border-line bg-[#090f1c]">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+    <p class="font-mono text-xs tracking-widest text-cyanx">CODE &amp; LIVE DEMO</p>
+    <h2 class="text-3xl sm:text-4xl font-bold mt-2">Explore the project</h2>
+    <div class="mt-8 grid lg:grid-cols-2 gap-5">
+      <div class="card p-6 sm:p-7">
+        <h3 class="font-semibold text-lg">Repository contents</h3>
+        <pre class="mt-4 bg-panel2 border border-line rounded-xl p-4 font-mono text-[13px] leading-relaxed text-slate-300">real-time-streaming-data-pipelines/
+├── index.html                  ← this website + demo
+├── README.md                   ← overview &amp; how to run
+├── REPORT.md                   ← full project report
+├── CONCEPT-APP-DOCUMENT.pdf    ← concept &amp; app document
+├── src/
+│   ├── event_generator.py      ← simulated event sources
+│   ├── pipeline.py             ← validate · dedupe · window
+│   └── run_demo.py             ← end-to-end local run
+├── tests/                      ← unit tests for pipeline logic
+└── evidence/                   ← architecture diagrams</pre>
+        <p class="mt-4 text-sm text-slate-400 leading-relaxed">The Python prototype runs locally with no cloud account: it generates simulated streams, processes them through the same stages as the demo above, and writes windowed aggregates plus a dead-letter file you can inspect.</p>
+      </div>
+      <div class="space-y-5">
+        <a href="https://github.com/Thiru2646/real-time-streaming-data-pipelines" target="_blank" rel="noopener" class="card p-6 flex items-start justify-between gap-4 hover:border-cyanx/60 block">
+          <span><span class="font-semibold text-lg block">GitHub repository</span>
+          <span class="text-slate-400 text-[15px] block mt-1">Source code, tests, report and concept document.</span>
+          <span class="font-mono text-[13px] text-cyanx block mt-2 break-all">github.com/Thiru2646/real-time-streaming-data-pipelines</span></span>
+          <span class="text-cyanx text-xl shrink-0" aria-hidden="true">↗</span>
+        </a>
+        <a href="https://thiru2646.github.io/real-time-streaming-data-pipelines/" target="_blank" rel="noopener" class="card p-6 flex items-start justify-between gap-4 hover:border-cyanx/60 block">
+          <span><span class="font-semibold text-lg block">Live website</span>
+          <span class="text-slate-400 text-[15px] block mt-1">This page, published with GitHub Pages — including the interactive simulated-streaming demo.</span>
+          <span class="font-mono text-[13px] text-cyanx block mt-2 break-all">thiru2646.github.io/real-time-streaming-data-pipelines</span></span>
+          <span class="text-cyanx text-xl shrink-0" aria-hidden="true">↗</span>
+        </a>
+        <div class="card p-6">
+          <h3 class="font-semibold text-lg">About the author</h3>
+          <p class="mt-2 text-slate-300 leading-relaxed text-[15px]"><strong class="text-slate-100">Thirupathi Reddy</strong> — MSc Computer Science student at the University of East London (expected January 2027), based in London, building towards a career in data engineering. This project is his main project: a full design and working prototype of a real-time streaming data platform.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="border-t border-line">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between text-sm text-slate-400">
+    <p>Real-Time Streaming and Data Engineering Pipelines · Thirupathi Reddy · University of East London</p>
+    <p>Demo data is simulated. Kafka / Spark / AWS are a production design, not a deployed cluster.</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var btnToggle=$("btnToggle"), btnReset=$("btnReset"), statusDot=$("statusDot"), statusText=$("statusText");
+  var rateRange=$("rateRange"), rateLabel=$("rateLabel"), mixSelect=$("mixSelect"), injectNote=$("injectNote");
+  var mEps=$("mEps"), mTotal=$("mTotal"), mLat=$("mLat"), mDq=$("mDq"), mDlq=$("mDlq"), mLate=$("mLate"), mDropped=$("mDropped");
+  var logEl=$("eventLog"), windowBody=$("windowBody"), canvas=$("chart");
+  var stageEls=[].slice.call(document.querySelectorAll("#stages .stage"));
+  var stageCountEls=stageEls.map(function(el){return el.querySelector("[data-count]");});
+
+  var MIXES={ balanced:[0.4,0.35,0.25], iot:[0.7,0.15,0.15], click:[0.15,0.7,0.15], txn:[0.15,0.15,0.7] };
+  var TYPES=["iot","click","txn"];
+  var running=false, timer=null, tickCount=0, stageCursor=0;
+  var inject={spike:0,bad:0,late:0};
+  var totals, stageCounts, history, windows, currentWindow, windowSeq, latSamples;
+
+  function freshWindow(){ return {id:++windowSeq, iot:0, click:0, txn:0, txnSum:0, status:"open"}; }
+  function reset(){
+    totals={ingested:0,accepted:0,dlq:0,late:0,dropped:0};
+    stageCounts=[0,0,0,0,0];
+    history={ing:[],acc:[],dlq:[]};
+    windows=[]; windowSeq=0; currentWindow=freshWindow(); latSamples=[]; tickCount=0;
+    inject={spike:0,bad:0,late:0}; injectNote.textContent="";
+    logEl.innerHTML='<li class="text-slate-500">Waiting for stream…</li>';
+    render(); drawChart(); renderWindows();
+  }
+  function fmt(n){ return n.toLocaleString("en-GB"); }
+  function pickType(){
+    var w=MIXES[mixSelect.value]||MIXES.balanced, r=Math.random();
+    if(r<w[0])return "iot"; if(r<w[0]+w[1])return "click"; return "txn";
+  }
+  function randId(p){ return p+"-"+Math.random().toString(16).slice(2,8); }
+  function describe(type){
+    if(type==="iot") return randId("iot")+" sensor-"+(1000+Math.floor(Math.random()*900))+" temp="+(17+Math.random()*9).toFixed(1)+"°C";
+    if(type==="click"){ var pages=["/home","/products/headphones","/cart","/checkout","/search"]; var acts=["page_view","click","add_to_cart","search"];
+      return randId("clk")+" "+acts[Math.floor(Math.random()*acts.length)]+" "+pages[Math.floor(Math.random()*pages.length)]; }
+    return randId("txn")+" payment £"+(4+Math.random()*240).toFixed(2)+" authorised";
+  }
+  function addLog(html, cls){
+    var li=document.createElement("li"); li.className="log-line "+(cls||"text-slate-300"); li.innerHTML=html;
+    if(logEl.firstChild && logEl.firstChild.textContent.indexOf("Waiting")===0) logEl.innerHTML="";
+    logEl.insertBefore(li, logEl.firstChild);
+    while(logEl.children.length>16) logEl.removeChild(logEl.lastChild);
+  }
+  function timeStr(){ var d=new Date(); return d.toTimeString().slice(0,8); }
+
+  function tick(){
+    tickCount++;
+    var now=Date.now();
+    var spiking=now<inject.spike, badBurst=now<inject.bad, lateBurst=now<inject.late;
+    var baseRate=parseInt(rateRange.value,10);
+    var rate=baseRate*(spiking?5:1);
+    var count=Math.max(1, Math.round((rate/2)*(0.85+Math.random()*0.3)));
+    var badProb=badBurst?0.35:0.025, lateProb=lateBurst?0.40:0.04;
+    var bad=0, late=0, dropped=0, accepted=0, sampleNormal=null, sampleBad=null, sampleLate=null;
+    for(var i=0;i<count;i++){
+      var type=pickType();
+      if(Math.random()<badProb){ bad++; if(!sampleBad) sampleBad=type; continue; }
+      var isLate=Math.random()<lateProb;
+      if(isLate && Math.random()<0.3){ dropped++; if(!sampleLate) sampleLate=type; continue; }
+      if(isLate){ late++; if(!sampleLate) sampleLate=type; }
+      accepted++;
+      currentWindow[type]++;
+      if(type==="txn") currentWindow.txnSum+=4+Math.random()*240;
+      if(!sampleNormal) sampleNormal=type;
+    }
+    totals.ingested+=count; totals.accepted+=accepted; totals.dlq+=bad; totals.late+=late; totals.dropped+=dropped;
+    stageCounts[0]+=count; stageCounts[1]+=count-bad; stageCounts[2]+=accepted; stageCounts[3]+=accepted; stageCounts[4]+=accepted;
+    history.ing.push(count*2); history.acc.push(accepted*2); history.dlq.push(bad*2);
+    if(history.ing.length>90){ history.ing.shift(); history.acc.shift(); history.dlq.shift(); }
+    // simulated latency: rises with load, spikes bend it upward
+    var load=rate/400, latBase=140+load*260+(spiking?420:0);
+    for(var j=0;j<24;j++) latSamples.push(latBase*(0.7+Math.random()*0.9));
+    if(latSamples.length>480) latSamples.splice(0, latSamples.length-480);
+    // log lines (sampled, not every event)
+    if(sampleBad) addLog(timeStr()+" ✕ DLQ "+describe(sampleBad)+" — schema/range check failed","text-rosex");
+    if(sampleLate) addLog(timeStr()+" ◷ late "+describe(sampleLate)+" — routed by event time","text-violet-300");
+    if(sampleNormal) addLog(timeStr()+" ✓ "+describe(sampleNormal));
+    // window rotation every 10s (20 ticks)
+    if(tickCount%20===0){
+      currentWindow.status="closed"; windows.unshift(currentWindow);
+      if(windows.length>3) windows.pop();
+      currentWindow=freshWindow();
+    }
+    // stage highlight sweep
+    stageEls.forEach(function(el,idx){ el.classList.toggle("active", idx===stageCursor); });
+    stageCursor=(stageCursor+1)%5;
+    if(!spiking && !badBurst && !lateBurst && injectNote.textContent) injectNote.textContent="";
+    render(count*2); drawChart(); renderWindows();
+  }
+
+  function render(eps){
+    mEps.textContent=fmt(eps||0);
+    mTotal.textContent=fmt(totals.ingested);
+    mDlq.textContent=fmt(totals.dlq);
+    mLate.textContent=fmt(totals.late);
+    mDropped.textContent=fmt(totals.dropped);
+    if(totals.ingested>0) mDq.textContent=((totals.accepted+totals.dropped)/totals.ingested*100).toFixed(1);
+    else mDq.textContent="—";
+    if(latSamples.length){
+      var sorted=latSamples.slice().sort(function(a,b){return a-b;});
+      mLat.textContent=fmt(Math.round(sorted[Math.floor(sorted.length*0.95)]));
+    } else mLat.textContent="—";
+    stageCountEls.forEach(function(el,idx){ el.textContent=fmt(stageCounts[idx]); });
+  }
+  function windowRow(w){
+    var avg=w.txn? "£"+(w.txnSum/w.txn).toFixed(2) : "—";
+    var status=w.status==="open"
+      ? '<span class="text-mint">● open</span>' : '<span class="text-slate-400">closed</span>';
+    return "<tr><td>W"+w.id+"</td><td>"+fmt(w.iot)+"</td><td>"+fmt(w.click)+"</td><td>"+fmt(w.txn)+"</td><td>"+avg+"</td><td>"+status+"</td></tr>";
+  }
+  function renderWindows(){
+    if(totals.ingested===0){
+      windowBody.innerHTML='<tr><td colspan="6" class="text-slate-400 font-sans">Start the stream to see windows fill and close.</td></tr>';
+      return;
+    }
+    windowBody.innerHTML=windowRow(currentWindow)+windows.map(windowRow).join("");
+  }
+  function drawChart(){
+    var dpr=window.devicePixelRatio||1, w=canvas.clientWidth, h=190;
+    if(!w) return;
+    if(canvas.width!==Math.round(w*dpr)){ canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr); }
+    var ctx=canvas.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    var padL=44,padR=8,padT=10,padB=22, plotW=w-padL-padR, plotH=h-padT-padB;
+    var max=100;
+    history.ing.forEach(function(v){ if(v>max)max=v; });
+    max=Math.ceil(max*1.15/50)*50;
+    ctx.strokeStyle="#1e2b45"; ctx.fillStyle="#64748b"; ctx.font="11px 'IBM Plex Mono',monospace"; ctx.lineWidth=1;
+    for(var g=0;g<=4;g++){
+      var y=padT+plotH-(plotH*g/4), val=Math.round(max*g/4);
+      ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(w-padR,y); ctx.stroke();
+      ctx.fillText(String(val), 6, y+4);
+    }
+    ctx.fillText("ev/s", 6, padT+2);
+    function line(data,color,fill){
+      if(data.length<2) return;
+      ctx.beginPath();
+      data.forEach(function(v,i){
+        var x=padL+plotW*(i/89), y=padT+plotH-(v/max)*plotH;
+        if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      });
+      ctx.strokeStyle=color; ctx.lineWidth=2; ctx.stroke();
+      if(fill){
+        var lastX=padL+plotW*((data.length-1)/89);
+        ctx.lineTo(lastX,padT+plotH); ctx.lineTo(padL,padT+plotH); ctx.closePath();
+        ctx.fillStyle=fill; ctx.fill();
+      }
+    }
+    line(history.ing,"#22d3ee","rgba(34,211,238,0.10)");
+    line(history.acc,"#34d399",null);
+    line(history.dlq,"#fb7185",null);
+    if(history.ing.length<2){
+      ctx.fillStyle="#64748b"; ctx.font="13px 'IBM Plex Sans',sans-serif";
+      ctx.fillText("Press “Start stream” to see throughput", padL+12, padT+plotH/2);
+    }
+  }
+
+  function setRunning(on){
+    running=on;
+    btnToggle.textContent=on?"❚❚ Pause stream":"▶ Start stream";
+    statusDot.classList.toggle("paused",!on);
+    statusText.textContent=on?"Stream running (simulated)":"Stream paused";
+    if(on && !timer){ timer=setInterval(tick,500); tick(); }
+    if(!on && timer){ clearInterval(timer); timer=null; stageEls.forEach(function(el){el.classList.remove("active");}); render(0); }
+  }
+  btnToggle.addEventListener("click",function(){ setRunning(!running); });
+  btnReset.addEventListener("click",function(){ setRunning(false); reset(); });
+  rateRange.addEventListener("input",function(){ rateLabel.textContent=rateRange.value+"/s"; });
+  function injectFor(kind,msg){
+    inject[kind]=Date.now()+8000;
+    injectNote.textContent=msg;
+    if(!running) setRunning(true);
+  }
+  $("btnSpike").addEventListener("click",function(){ injectFor("spike","Traffic spike injected: 5× base rate for 8 seconds. Watch latency bend and recover — Kafka absorbs, Spark controls pull rate."); });
+  $("btnBad").addEventListener("click",function(){ injectFor("bad","Malformed burst injected: ~35% of records fail validation for 8 seconds and are quarantined in the dead-letter queue."); });
+  $("btnLate").addEventListener("click",function(){ injectFor("late","Late events injected: ~40% arrive out of order for 8 seconds. Most land inside the watermark; the rest are counted separately."); });
+  window.addEventListener("resize",drawChart);
+  reset();
+})();
+</script>
+</body>
+</html>
